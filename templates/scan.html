@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AutoVisionScanner | NNDL Expiry Intelligence</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap');
+
+  :root {
+    --bg: #0d0d14; --surface: #13131e; --surface2: #1a1a2e; --border: #2a2a3e;
+    --cyan: #00e5ff; --purple: #bf5af2; --green: #30d158; --orange: #ff9f0a; --red: #ff453a;
+    --text: #e8e8f0; --dim: #8888aa;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Syne',sans-serif; min-height:100vh; overflow-x:hidden; }
+  body::before {
+    content:''; position:fixed; inset:0;
+    background-image: linear-gradient(rgba(0,229,255,0.025) 1px,transparent 1px), linear-gradient(90deg,rgba(0,229,255,0.025) 1px,transparent 1px);
+    background-size:44px 44px; pointer-events:none; z-index:0;
+  }
+  .wrap { max-width:1200px; margin:0 auto; padding:0 24px; position:relative; z-index:1; }
+
+  header { padding:26px 0 18px; text-align:center; }
+  .logo { font-size:2rem; font-weight:800; letter-spacing:-1px; }
+  .logo span { color:var(--cyan); }
+  .tagline { color:var(--dim); font-size:0.82rem; font-family:'Space Mono',monospace; margin-top:5px; }
+  .back { color:var(--cyan); text-decoration:none; font-size:0.8rem; font-family:'Space Mono',monospace; margin-top:8px; display:inline-block; }
+  .back:hover { opacity:0.7; }
+
+  .grid { display:grid; grid-template-columns:520px 1fr; gap:20px; margin-top:20px; }
+  @media(max-width:900px){ .grid{ grid-template-columns:1fr; } }
+
+  .panel { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:22px; position:relative; overflow:hidden; }
+  .panel::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; background:linear-gradient(90deg,var(--purple),var(--cyan)); }
+  .ptitle { font-size:0.82rem; font-weight:700; text-transform:uppercase; letter-spacing:1.5px; display:flex; align-items:center; gap:8px; margin-bottom:16px; }
+
+  /* camera */
+  .cam-wrap { position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:12px; overflow:hidden; border:2px solid var(--border); }
+  #vid { width:100%; height:100%; object-fit:cover; display:block; }
+  #canvas { display:none; }
+
+  .scan-frame { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:78%; height:32%; border:2px solid var(--cyan); border-radius:10px; box-shadow:0 0 0 9999px rgba(0,0,0,0.45),0 0 24px rgba(0,229,255,0.4) inset; pointer-events:none; transition:border-color 0.3s, box-shadow 0.3s; }
+  .scan-frame::before,.scan-frame::after { content:''; position:absolute; width:18px; height:18px; border-style:solid; }
+  .scan-frame::before { top:-2px; left:-2px; border-width:3px 0 0 3px; border-color:inherit; border-radius:4px 0 0 0; }
+  .scan-frame::after  { bottom:-2px; right:-2px; border-width:0 3px 3px 0; border-color:inherit; border-radius:0 0 4px 0; }
+  .scan-frame.detecting { border-color:var(--orange); box-shadow:0 0 0 9999px rgba(0,0,0,0.45),0 0 24px rgba(255,159,10,0.5) inset; }
+  .scan-frame.success   { border-color:var(--green);  box-shadow:0 0 0 9999px rgba(0,0,0,0.45),0 0 24px rgba(48,209,88,0.5)  inset; }
+
+  .laser { position:absolute; left:11%; width:78%; height:2px; background:linear-gradient(90deg,transparent,var(--cyan),transparent); animation:sweep 2.2s ease-in-out infinite; pointer-events:none; opacity:0.9; }
+  @keyframes sweep { 0%{top:34%;} 50%{top:66%;} 100%{top:34%;} }
+
+  .status-badge { position:absolute; top:10px; right:10px; background:rgba(13,13,20,0.88); border:1px solid var(--border); border-radius:20px; padding:4px 12px; font-size:0.68rem; font-family:'Space Mono',monospace; display:flex; align-items:center; gap:6px; color:var(--cyan); }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--green); animation:blink 1.4s infinite; }
+  @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+
+  .analysing-tag { position:absolute; top:10px; left:10px; background:rgba(13,13,20,0.88); border:1px solid var(--orange); border-radius:20px; padding:4px 12px; font-size:0.68rem; font-family:'Space Mono',monospace; color:var(--orange); display:none; align-items:center; gap:6px; }
+  .analysing-tag.show { display:flex; }
+  .spin { width:8px; height:8px; border:1.5px solid rgba(255,159,10,0.3); border-top-color:var(--orange); border-radius:50%; animation:rot 0.7s linear infinite; }
+  @keyframes rot { to{transform:rotate(360deg);} }
+
+  .cd-wrap { position:absolute; bottom:10px; right:10px; width:44px; height:44px; display:none; }
+  .cd-wrap.visible { display:block; }
+  .ring-bg   { fill:none; stroke:rgba(255,255,255,0.1); stroke-width:4; }
+  .ring-fill { fill:none; stroke:var(--orange); stroke-width:4; stroke-linecap:round; stroke-dasharray:100.5; stroke-dashoffset:100.5; transform:rotate(-90deg); transform-origin:center; transition:stroke-dashoffset 0.15s linear; }
+  .ring-num  { fill:white; font-size:11px; font-family:'Space Mono',monospace; font-weight:700; dominant-baseline:middle; text-anchor:middle; }
+
+  .hint { position:absolute; bottom:0; left:0; right:0; background:rgba(13,13,20,0.8); padding:7px; font-size:0.7rem; font-family:'Space Mono',monospace; color:var(--orange); text-align:center; }
+  .flash { position:absolute; inset:0; background:white; opacity:0; pointer-events:none; border-radius:12px; transition:opacity 0.08s; }
+  .flash.go { opacity:0.65; }
+
+  .ctrl-row { display:flex; gap:10px; margin-top:12px; }
+  .btn { flex:1; padding:11px; border-radius:10px; border:none; cursor:pointer; font-family:'Syne',sans-serif; font-weight:700; font-size:0.83rem; display:flex; align-items:center; justify-content:center; gap:6px; transition:all 0.2s; }
+  .btn-start { background:linear-gradient(135deg,var(--purple),var(--cyan)); color:#000; }
+  .btn-start:hover { opacity:0.85; transform:translateY(-1px); }
+  .btn-pause { background:rgba(255,159,10,0.15); color:var(--orange); border:1px solid rgba(255,159,10,0.3); }
+  .btn-pause:hover { background:rgba(255,159,10,0.25); }
+  .btn-stop  { background:rgba(255,69,58,0.12); color:var(--red); border:1px solid rgba(255,69,58,0.25); }
+  .btn-stop:hover  { background:rgba(255,69,58,0.22); }
+  .btn:disabled { opacity:0.35; cursor:not-allowed; transform:none!important; }
+
+  .int-row { display:flex; align-items:center; gap:10px; margin-top:12px; font-size:0.78rem; color:var(--dim); font-family:'Space Mono',monospace; }
+  .int-row select { background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:6px 10px; color:var(--text); font-family:'Space Mono',monospace; font-size:0.76rem; outline:none; }
+  .int-row select:focus { border-color:var(--cyan); }
+
+  .live-log { margin-top:14px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:12px; height:110px; overflow-y:auto; font-family:'Space Mono',monospace; font-size:0.72rem; line-height:1.8; color:var(--dim); white-space:pre-wrap; }
+  .log-ok   { color:var(--green); }
+  .log-warn { color:var(--orange); }
+  .log-info { color:var(--cyan); }
+
+  /* right panel */
+  .stats { display:flex; gap:14px; margin-bottom:16px; }
+  .stat { flex:1; background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .stat .n { font-size:1.4rem; font-weight:800; }
+  .stat .l { font-size:0.65rem; color:var(--dim); font-family:'Space Mono',monospace; margin-top:2px; }
+
+  .last-card { background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:0; display:none; animation:popIn 0.4s cubic-bezier(0.34,1.56,0.64,1); }
+  .last-card.visible { display:block; }
+  @keyframes popIn { from{opacity:0;transform:scale(0.94);} to{opacity:1;transform:scale(1);} }
+  .card-label { font-size:0.67rem; font-family:'Space Mono',monospace; color:var(--dim); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px; }
+  .card-name  { font-size:1.1rem; font-weight:800; margin-bottom:6px; }
+  .card-chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { padding:3px 10px; border-radius:20px; font-size:0.7rem; font-family:'Space Mono',monospace; }
+  .chip-c { background:rgba(0,229,255,0.1);  color:var(--cyan);   border:1px solid rgba(0,229,255,0.2); }
+  .chip-p { background:rgba(191,90,242,0.1); color:var(--purple); border:1px solid rgba(191,90,242,0.2); }
+  .chip-g { background:rgba(48,209,88,0.1);  color:var(--green);  border:1px solid rgba(48,209,88,0.2); }
+  .conf-bar  { height:5px; background:var(--border); border-radius:3px; margin-top:10px; overflow:hidden; }
+  .conf-fill { height:100%; background:linear-gradient(90deg,var(--purple),var(--cyan)); border-radius:3px; transition:width 0.5s ease; }
+  .no-detect { text-align:center; padding:24px; color:var(--dim); font-size:0.8rem; font-family:'Space Mono',monospace; }
+
+  /* table */
+  .full-row { grid-column:1/-1; }
+  table { width:100%; border-collapse:collapse; margin-top:6px; }
+  th { text-align:left; font-size:0.67rem; font-family:'Space Mono',monospace; color:var(--dim); letter-spacing:1px; padding:8px 12px; border-bottom:1px solid var(--border); text-transform:uppercase; }
+  td { padding:11px 12px; border-bottom:1px solid rgba(42,42,62,0.4); font-size:0.83rem; vertical-align:middle; }
+  tr:hover td { background:rgba(255,255,255,0.015); }
+  .cat-tag { display:inline-flex; padding:3px 10px; border-radius:20px; font-size:0.7rem; font-weight:600; background:rgba(191,90,242,0.12); color:var(--purple); border:1px solid rgba(191,90,242,0.2); white-space:nowrap; }
+  .risk { display:inline-flex; padding:3px 10px; border-radius:20px; font-size:0.73rem; font-weight:700; font-family:'Space Mono',monospace; }
+  .r-hi { background:rgba(255,69,58,0.13);  color:var(--red);    border:1px solid rgba(255,69,58,0.25); }
+  .r-md { background:rgba(255,159,10,0.13); color:var(--orange); border:1px solid rgba(255,159,10,0.25); }
+  .r-lo { background:rgba(48,209,88,0.13);  color:var(--green);  border:1px solid rgba(48,209,88,0.25); }
+  .new-row td { animation:glow-row 1.4s ease; }
+  @keyframes glow-row { 0%,10%{background:rgba(0,229,255,0.07);} 100%{background:transparent;} }
+  .empty { text-align:center; padding:28px; color:var(--dim); font-size:0.82rem; font-family:'Space Mono',monospace; }
+
+  /* toast */
+  .toast { position:fixed; bottom:28px; right:28px; background:var(--surface); border-radius:12px; padding:13px 20px; font-size:0.85rem; display:flex; align-items:center; gap:10px; box-shadow:0 8px 32px rgba(0,0,0,0.5); transform:translateY(80px); opacity:0; transition:all 0.4s cubic-bezier(0.34,1.56,0.64,1); z-index:999; max-width:340px; border:1px solid var(--green); color:var(--green); }
+  .toast.show { transform:translateY(0); opacity:1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">Auto<span>Vision</span>Scanner</div>
+    <div class="tagline">⚡ Fully automatic — point camera at product — expiry extracted &amp; added with zero clicks</div>
+    <a href="/" class="back">← Return to NNDL Dashboard</a>
+  </header>
+
+  <div class="grid">
+
+    <!-- ═══ LEFT: CAMERA ═══ -->
+    <div class="panel">
+      <div class="ptitle">🎯 Auto-Scan Mode</div>
+
+      <div class="cam-wrap">
+        <video id="vid" autoplay playsinline muted></video>
+        <canvas id="canvas"></canvas>
+
+        <div class="scan-frame" id="scanFrame"></div>
+        <div class="laser"></div>
+
+        <div class="status-badge">
+          <div class="dot" id="dot" style="animation:none;background:var(--dim)"></div>
+          <span id="statusTxt">READY</span>
+        </div>
+
+        <div class="analysing-tag" id="analysingTag">
+          <div class="spin"></div> ANALYSING…
+        </div>
+
+        <div class="cd-wrap" id="cdWrap">
+          <svg viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg">
+            <circle class="ring-bg" cx="22" cy="22" r="16"/>
+            <circle class="ring-fill" id="ringFill" cx="22" cy="22" r="16"/>
+            <text class="ring-num" id="ringNum" x="22" y="22">—</text>
+          </svg>
+        </div>
+
+        <div class="hint">▣ Align expiry label inside the frame — detection is fully automatic</div>
+        <div class="flash" id="flash"></div>
+      </div>
+
+      <div class="ctrl-row">
+        <button class="btn btn-start" id="startBtn" onclick="startAuto()">▶ Start Auto-Scan</button>
+        <button class="btn btn-pause" id="pauseBtn" onclick="togglePause()" disabled>⏸ Pause</button>
+        <button class="btn btn-stop"  id="stopBtn"  onclick="stopAuto()"   disabled>⏹ Stop</button>
+      </div>
+
+      <div class="int-row">
+        <span>Scan every</span>
+        <select id="interval">
+          <option value="3000">3 seconds</option>
+          <option value="5000" selected>5 seconds</option>
+          <option value="8000">8 seconds</option>
+          <option value="12000">12 seconds</option>
+        </select>
+        <span>— zero clicks needed</span>
+      </div>
+
+      <div class="live-log" id="liveLog"><span class="log-info">[ system ] Scanner ready. Press Start Auto-Scan to begin.</span></div>
+    </div>
+
+    <!-- ═══ RIGHT ═══ -->
+    <div>
+      <div class="stats">
+        <div class="stat"><div class="n" id="statTotal"   style="color:var(--cyan)">0</div><div class="l">TOTAL ITEMS</div></div>
+        <div class="stat"><div class="n" id="statScanned" style="color:var(--purple)">0</div><div class="l">SCANNED TODAY</div></div>
+        <div class="stat"><div class="n" id="statHigh"    style="color:var(--red)">0</div><div class="l">HIGH RISK</div></div>
+      </div>
+
+      <div class="panel" style="padding:16px;">
+        <div class="ptitle">✨ Last Detected</div>
+        <div class="no-detect" id="noDetect">Waiting for first detection…</div>
+        <div class="last-card" id="lastCard">
+          <div class="card-label">Just added to dashboard →</div>
+          <div class="card-name" id="cardName">—</div>
+          <div class="card-chips">
+            <span class="chip chip-c" id="cardExpiry">EXP —</span>
+            <span class="chip chip-p" id="cardCat">—</span>
+            <span class="chip chip-g" id="cardRisk">RISK —%</span>
+          </div>
+          <div class="conf-bar"><div class="conf-fill" id="confFill" style="width:0%"></div></div>
+          <div style="font-size:0.68rem;color:var(--dim);margin-top:5px;font-family:'Space Mono',monospace;" id="cardConf">confidence: —</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ TABLE ═══ -->
+    <div class="panel full-row">
+      <div class="ptitle" style="justify-content:space-between;">
+        <span>📦 Active Inventory</span>
+        <span id="itemCount" style="font-size:0.7rem;color:var(--dim);font-family:'Space Mono',monospace;">0 items</span>
+      </div>
+      <table>
+        <thead><tr><th>Name</th><th>Category</th><th>Conditions</th><th>Exp Date</th><th>AI Spoilage Risk</th></tr></thead>
+        <tbody id="invBody"><tr><td colspan="5"><div class="empty">Start scanning — products appear here automatically</div></td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">
+  <span id="toastMsg"></span>
+</div>
+
+<script>
+// ── STATE ──────────────────────────────────────────────────
+let stream = null, scanTimer = null, cdTimer = null;
+let paused = false, analysing = false, scannedToday = 0;
+let inventory = JSON.parse(localStorage.getItem('nndl_inv') || '[]');
+
+// Demo data
+if (!inventory.length) {
+  inventory = [
+    { name:'ghee',                cat:'Dairy',       temp:6.5,  hum:45,   exp:'2026-07-06', risk:30.2 },
+    { name:'soda',                cat:'Canned Goods', temp:4,    hum:30,   exp:'2027-04-07', risk:1.9  },
+    { name:'Aavin Milk (orange)', cat:'Dairy',        temp:7,    hum:30,   exp:'2026-03-26', risk:69.7 },
+    { name:'Canned Black Beans',  cat:'Canned Goods', temp:16.8, hum:31.3, exp:'2028-02-03', risk:0.5  },
+    { name:'Frozen Peas',         cat:'Frozen',       temp:-11.5,hum:38.7, exp:'2027-01-15', risk:8.4  },
+    { name:'Sourdough Bread',     cat:'Bakery',       temp:21.5, hum:57.1, exp:'2026-04-01', risk:71.5 },
+    { name:'Crisp Apples',        cat:'Produce',      temp:6.6,  hum:81.9, exp:'2026-04-12', risk:75.3 },
+  ];
+  save();
+}
+renderAll();
+
+// ── CAMERA ─────────────────────────────────────────────────
+async function startAuto() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode:'environment', width:{ideal:1280}, height:{ideal:720} }
+    });
+    document.getElementById('vid').srcObject = stream;
+    document.getElementById('startBtn').disabled = true;
+    document.getElementById('pauseBtn').disabled = false;
+    document.getElementById('stopBtn').disabled  = false;
+    setStatus('LIVE', true);
+    log('info', '[ camera ] Live feed started');
+    log('info', '[ auto   ] First scan in 2s — hold product steady in frame');
+    setTimeout(runCycle, 2000);
+  } catch(e) {
+    log('warn', '[ error  ] Camera denied: ' + e.message);
+    toast('⚠️ Camera access denied — check browser permissions', 'orange');
+  }
+}
+
+function stopAuto() {
+  clearTimeout(scanTimer); clearInterval(cdTimer);
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  document.getElementById('vid').srcObject = null;
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('pauseBtn').disabled = true;
+  document.getElementById('stopBtn').disabled  = true;
+  document.getElementById('cdWrap').classList.remove('visible');
+  setFrame('idle'); setStatus('READY', false);
+  log('info', '[ camera ] Stopped');
+}
+
+function togglePause() {
+  paused = !paused;
+  document.getElementById('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
+  if (paused) {
+    clearTimeout(scanTimer); clearInterval(cdTimer);
+    document.getElementById('cdWrap').classList.remove('visible');
+    setStatus('PAUSED', false);
+    log('warn', '[ auto   ] Paused');
+  } else {
+    setStatus('LIVE', true);
+    log('info', '[ auto   ] Resumed');
+    scheduleNext();
+  }
+}
+
+// ── SCAN CYCLE ─────────────────────────────────────────────
+function runCycle() {
+  if (paused || analysing || !stream) return;
+  captureAndAnalyse();
+}
+
+function scheduleNext() {
+  if (paused || !stream) return;
+  const ms = parseInt(document.getElementById('interval').value);
+  startCountdown(ms);
+  scanTimer = setTimeout(runCycle, ms);
+}
+
+function startCountdown(ms) {
+  clearInterval(cdTimer);
+  const wrap = document.getElementById('cdWrap');
+  const fill = document.getElementById('ringFill');
+  const num  = document.getElementById('ringNum');
+  const circ = 2 * Math.PI * 16; // ~100.5
+  wrap.classList.add('visible');
+  fill.style.strokeDashoffset = circ;
+  let elapsed = 0;
+  const step = 200;
+  cdTimer = setInterval(() => {
+    elapsed += step;
+    fill.style.strokeDashoffset = circ * (1 - elapsed / ms);
+    num.textContent = Math.max(0, Math.ceil((ms - elapsed) / 1000));
+    if (elapsed >= ms) clearInterval(cdTimer);
+  }, step);
+}
+
+// ── CAPTURE ────────────────────────────────────────────────
+function captureAndAnalyse() {
+  const vid = document.getElementById('vid');
+  const can = document.getElementById('canvas');
+  if (!vid.videoWidth) { scheduleNext(); return; }
+  can.width = vid.videoWidth; can.height = vid.videoHeight;
+  can.getContext('2d').drawImage(vid, 0, 0);
+  const fl = document.getElementById('flash');
+  fl.classList.add('go'); setTimeout(() => fl.classList.remove('go'), 110);
+  const b64 = can.toDataURL('image/jpeg', 0.82).split(',')[1];
+  analyseWithClaude(b64);
+}
+
+// ── CLAUDE AI ──────────────────────────────────────────────
+async function analyseWithClaude(b64) {
+  analysing = true;
+  setFrame('detecting');
+  document.getElementById('analysingTag').classList.add('show');
+  log('info', '[ claude ] Analysing frame…');
+
+  const prompt = `You are an expiry date reader built into a food inventory scanner.
+Look carefully at this product image and find ANY expiry / best-before / use-by date on the packaging.
+
+Reply ONLY with this JSON (no markdown, no preamble):
+{
+  "found": true or false,
+  "productName": "best guess from label text",
+  "expiryDate": "YYYY-MM-DD or null",
+  "category": "Dairy | Bakery | Produce | Frozen | Canned Goods | Beverages | Snacks | Meat | Seafood | Other",
+  "confidence": 0-100,
+  "notes": "one short sentence"
+}
+
+If no product or date is clearly visible set found=false and confidence=0.`;
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 400,
+        messages: [{ role:'user', content:[
+          { type:'image', source:{ type:'base64', media_type:'image/jpeg', data:b64 } },
+          { type:'text',  text: prompt }
+        ]}]
+      })
+    });
+
+    const data = await res.json();
+    const raw  = (data.content||[]).map(b => b.text||'').join('');
+
+    let parsed;
+    try   { parsed = JSON.parse(raw.replace(/```json|```/g,'').trim()); }
+    catch { const m = raw.match(/\{[\s\S]*\}/); parsed = m ? JSON.parse(m[0]) : null; }
+
+    if (!parsed) throw new Error('Unparseable AI response');
+
+    if (parsed.found && parsed.expiryDate && parsed.confidence >= 55) {
+      setFrame('success');
+      log('ok', `[ ✓ added  ] ${parsed.productName} | EXP ${parsed.expiryDate} | ${parsed.confidence}% conf`);
+      pushItem(parsed);
+    } else if (parsed.found && parsed.confidence >= 30) {
+      log('warn', `[ low conf ] ${parsed.productName||'?'} — ${parsed.confidence}% confidence, skipping`);
+      setFrame('idle');
+    } else {
+      log('info', `[ scan    ] No expiry found — ${parsed.notes||'no product visible'}`);
+      setFrame('idle');
+    }
+  } catch(e) {
+    log('warn', '[ error   ] ' + e.message);
+    setFrame('idle');
+  } finally {
+    analysing = false;
+    document.getElementById('analysingTag').classList.remove('show');
+    scheduleNext();
+  }
+}
+
+// ── ADD ITEM (ZERO CLICKS) ─────────────────────────────────
+function pushItem(p) {
+  const item = {
+    name: p.productName || 'Unknown Product',
+    cat:  p.category    || 'Other',
+    temp: +(Math.random()*20 - 5).toFixed(1),
+    hum:  +(30 + Math.random()*40).toFixed(1),
+    exp:  p.expiryDate,
+    risk: calcRisk(p.expiryDate, p.category)
+  };
+  inventory.unshift(item);
+  scannedToday++;
+  save();
+  renderAll(true);
+  showCard(item, p.confidence);
+  toast('✅ Auto-added: ' + item.name);
+}
+
+// ── RISK ───────────────────────────────────────────────────
+function calcRisk(exp, cat) {
+  if (!exp) return 50;
+  const d = Math.floor((new Date(exp) - new Date()) / 86400000);
+  const s = {Dairy:1.5,Produce:1.4,Bakery:1.3,Meat:1.6,Seafood:1.7,Frozen:0.6,'Canned Goods':0.3,Beverages:0.8}[cat]||1;
+  if (d < 0)  return 99;
+  if (d < 3)  return Math.min(99, Math.round(85*s));
+  if (d < 7)  return Math.min(99, Math.round(60*s));
+  if (d < 30) return Math.min(99, Math.round(30*s));
+  if (d < 90) return Math.min(99, Math.round(10*s));
+  return Math.max(0.1, Math.round(2*s));
+}
+
+// ── RENDER ─────────────────────────────────────────────────
+function renderAll(flashFirst=false) {
+  const hi = inventory.filter(i => i.risk >= 60).length;
+  document.getElementById('statTotal').textContent   = inventory.length;
+  document.getElementById('statScanned').textContent = scannedToday;
+  document.getElementById('statHigh').textContent    = hi;
+  document.getElementById('itemCount').textContent   = inventory.length + ' items';
+
+  const body = document.getElementById('invBody');
+  if (!inventory.length) {
+    body.innerHTML = '<tr><td colspan="5"><div class="empty">Start scanning — products appear here automatically</div></td></tr>';
+    return;
+  }
+  body.innerHTML = inventory.map((it,i) => {
+    const rc = it.risk>=60?'r-hi':it.risk>=20?'r-md':'r-lo';
+    const nr = flashFirst&&i===0?'new-row':'';
+    return `<tr class="${nr}">
+      <td><strong>${esc(it.name)}</strong></td>
+      <td><span class="cat-tag">${esc(it.cat)}</span></td>
+      <td style="font-family:'Space Mono',monospace;font-size:0.76rem;color:var(--dim)">${it.temp}°C, ${it.hum}% Hum</td>
+      <td style="font-family:'Space Mono',monospace;font-size:0.8rem">${it.exp||'—'}</td>
+      <td><span class="risk ${rc}">${it.risk}%</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function showCard(item, conf) {
+  document.getElementById('noDetect').style.display = 'none';
+  const card = document.getElementById('lastCard');
+  card.classList.remove('visible'); void card.offsetWidth;
+  card.classList.add('visible');
+  document.getElementById('cardName').textContent   = item.name;
+  document.getElementById('cardExpiry').textContent = 'EXP ' + (item.exp||'—');
+  document.getElementById('cardCat').textContent    = item.cat;
+  document.getElementById('cardRisk').textContent   = 'RISK ' + item.risk + '%';
+  document.getElementById('confFill').style.width   = (conf||0) + '%';
+  document.getElementById('cardConf').textContent   = 'confidence: ' + (conf||0) + '%';
+}
+
+// ── HELPERS ────────────────────────────────────────────────
+function setFrame(state) {
+  const f = document.getElementById('scanFrame');
+  f.className = 'scan-frame' + (state!=='idle' ? ' '+state : '');
+}
+function setStatus(txt, live) {
+  document.getElementById('statusTxt').textContent = txt;
+  const d = document.getElementById('dot');
+  d.style.background = live ? 'var(--green)' : 'var(--dim)';
+  d.style.animation  = live ? 'blink 1.4s infinite' : 'none';
+}
+function log(type, msg) {
+  const el  = document.getElementById('liveLog');
+  const cls = type==='ok'?'log-ok':type==='warn'?'log-warn':'log-info';
+  const now = new Date().toLocaleTimeString('en-US',{hour12:false});
+  el.innerHTML += '\n<span class="'+cls+'">['+now+'] '+esc(msg)+'</span>';
+  el.scrollTop  = el.scrollHeight;
+}
+function toast(msg, color='green') {
+  const t = document.getElementById('toast');
+  const m = {green:'var(--green)',cyan:'var(--cyan)',orange:'var(--orange)',red:'var(--red)'};
+  t.style.borderColor = m[color]||m.green; t.style.color = m[color]||m.green;
+  document.getElementById('toastMsg').textContent = msg;
+  t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), 3200);
+}
+function save() { localStorage.setItem('nndl_inv', JSON.stringify(inventory)); }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+</script>
+</body>
+</html>

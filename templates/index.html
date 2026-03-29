@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NNDL Expiry Intelligence</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    <div class="galaxy-bg"></div>
+    <div class="container">
+        <header>
+            <div class="logo-container">
+                <div class="neural-icon">
+                    <div class="node n1"></div>
+                    <div class="node n2"></div>
+                    <div class="node n3"></div>
+                    <svg class="connections">
+                        <path d="M5,10 L15,5 M5,10 L15,15" stroke="var(--primary)" />
+                    </svg>
+                </div>
+                <h1>Expiry<span class="highlight">Intelligence</span> <span class="badge">NNDL Powered</span></h1>
+            </div>
+            <p>Predictive Shelf Life & Spoilage Analysis Engine</p>
+        </header>
+
+        <main>
+            <section class="glass-panel panel-left">
+                <h2><span class="icon">📊</span> Active Inventory</h2>
+                <div class="inventory-controls">
+                    <button id="add-product-btn" class="btn-primary">+ Add New Product</button>
+                    <a href="/scan" class="btn-primary" style="text-decoration: none; display: inline-block; margin-left: 10px; background: linear-gradient(135deg, var(--safe), #059669);">📷 Scan Expiry</a>
+                </div>
+
+                <div class="table-container">
+                    <table id="products-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Category</th>
+                                <th>Conditions</th>
+                                <th>Exp Date</th>
+                                <th>AI Spoilage Risk</th>
+                            </tr>
+                        </thead>
+                        <tbody id="products-body">
+                            <!-- Populated by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="glass-panel panel-right">
+                <h2><span class="icon">🧠</span> NNDL Risk Predictor</h2>
+                <p class="subtitle">Simulate conditions against trained PyTorch Model</p>
+
+                <form id="prediction-form" class="ai-form">
+                    <div class="form-group">
+                        <label>Product Category</label>
+                        <select id="sim-category" required>
+                            <option value="0">Dairy (High Sensitivity)</option>
+                            <option value="1">Meat (High Sensitivity)</option>
+                            <option value="2">Produce (Med Sensitivity)</option>
+                            <option value="3">Bakery (Med Sensitivity)</option>
+                            <option value="4">Frozen (Low Sensitivity)</option>
+                            <option value="5">Canned Goods (Low Sensitivity)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Storage Temp (°C): <span id="sim-temp-val">20</span>°C</label>
+                        <input type="range" id="sim-temp" min="-20" max="40" value="20">
+                    </div>
+
+                    <div class="form-group">
+                        <label>Humidity (%): <span id="sim-hum-val">50</span>%</label>
+                        <input type="range" id="sim-hum" min="0" max="100" value="50">
+                    </div>
+
+                    <div class="form-group">
+                        <label>Est. Days to Expiry: <span id="sim-days-val">10</span></label>
+                        <input type="range" id="sim-days" min="0" max="365" value="10">
+                    </div>
+
+                    <button type="submit" class="btn-ai">Run PyTorch Inference</button>
+
+                    <div class="result-container">
+                        <h3>Model Output:</h3>
+                        <div class="risk-meter">
+                            <div class="risk-fill" id="sim-risk-fill"></div>
+                        </div>
+                        <div class="risk-value">Risk: <span id="sim-risk-text">--%</span></div>
+                    </div>
+                </form>
+            </section>
+        </main>
+
+        <!-- Modal for adding product -->
+        <div id="add-modal" class="modal">
+            <div class="modal-content glass-panel">
+                <span class="close-btn">&times;</span>
+                <h2>Add Product to Inventory</h2>
+                <form id="add-product-form">
+                    <div class="form-group">
+                        <label>Product Name</label>
+                        <input type="text" id="prod-name" required placeholder="e.g. Organic Milk">
+                    </div>
+                    <div class="form-group">
+                        <label>Category</label>
+                        <select id="prod-category" required>
+                            <option value="0">Dairy</option>
+                            <option value="1">Meat</option>
+                            <option value="2">Produce</option>
+                            <option value="3">Bakery</option>
+                            <option value="4">Frozen</option>
+                            <option value="5">Canned Goods</option>
+                        </select>
+                    </div>
+                    <div class="form-group row">
+                        <div class="col">
+                            <label>Temp (°C)</label>
+                            <input type="number" id="prod-temp" required value="4">
+                        </div>
+                        <div class="col">
+                            <label>Humidity (%)</label>
+                            <input type="number" id="prod-humidity" required value="50">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Printed Expiry Date</label>
+                        <input type="date" id="prod-expiry" required>
+                    </div>
+                    <button type="submit" class="btn-primary wide">Process via AI & Add</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+
+</html>
