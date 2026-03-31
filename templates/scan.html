@@ -346,63 +346,39 @@ function captureAndAnalyse() {
 }
 
 // ── CLAUDE AI ──────────────────────────────────────────────
-async function analyseWithClaude(b64) {
+async function sendToBackend(b64) {
   analysing = true;
   setFrame('detecting');
   document.getElementById('analysingTag').classList.add('show');
-  log('info', '[ claude ] Analysing frame…');
-
-  const prompt = `You are an expiry date reader built into a food inventory scanner.
-Look carefully at this product image and find ANY expiry / best-before / use-by date on the packaging.
-
-Reply ONLY with this JSON (no markdown, no preamble):
-{
-  "found": true or false,
-  "productName": "best guess from label text",
-  "expiryDate": "YYYY-MM-DD or null",
-  "category": "Dairy | Bakery | Produce | Frozen | Canned Goods | Beverages | Snacks | Meat | Seafood | Other",
-  "confidence": 0-100,
-  "notes": "one short sentence"
-}
-
-If no product or date is clearly visible set found=false and confidence=0.`;
+  log('info', '[ system ] Sending to OCR backend...');
 
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetch('http://localhost:5000/scan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 400,
-        messages: [{ role:'user', content:[
-          { type:'image', source:{ type:'base64', media_type:'image/jpeg', data:b64 } },
-          { type:'text',  text: prompt }
-        ]}]
-      })
+      body: JSON.stringify({ image: b64 })
     });
 
     const data = await res.json();
-    const raw  = (data.content||[]).map(b => b.text||'').join('');
 
-    let parsed;
-    try   { parsed = JSON.parse(raw.replace(/```json|```/g,'').trim()); }
-    catch { const m = raw.match(/\{[\s\S]*\}/); parsed = m ? JSON.parse(m[0]) : null; }
-
-    if (!parsed) throw new Error('Unparseable AI response');
-
-    if (parsed.found && parsed.expiryDate && parsed.confidence >= 55) {
+    if (data.found) {
       setFrame('success');
-      log('ok', `[ ✓ added  ] ${parsed.productName} | EXP ${parsed.expiryDate} | ${parsed.confidence}% conf`);
-      pushItem(parsed);
-    } else if (parsed.found && parsed.confidence >= 30) {
-      log('warn', `[ low conf ] ${parsed.productName||'?'} — ${parsed.confidence}% confidence, skipping`);
-      setFrame('idle');
+      log('ok', `[ ✓ added ] ${data.product} | EXP ${data.expiry}`);
+      
+      pushItem({
+        productName: data.product,
+        expiryDate: data.expiry,
+        category: data.category,
+        confidence: data.confidence
+      });
+
     } else {
-      log('info', `[ scan    ] No expiry found — ${parsed.notes||'no product visible'}`);
+      log('info', '[ scan ] No expiry found');
       setFrame('idle');
     }
-  } catch(e) {
-    log('warn', '[ error   ] ' + e.message);
+
+  } catch (e) {
+    log('warn', '[ error ] Backend failed: ' + e.message);
     setFrame('idle');
   } finally {
     analysing = false;

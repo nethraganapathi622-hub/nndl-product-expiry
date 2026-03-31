@@ -4,8 +4,14 @@ import os
 import random
 from datetime import datetime, timedelta
 import nndl_inference
+import base64
+import cv2
+import numpy as np
+import easyocr
+import re
 
 app = Flask(__name__)
+reader = easyocr.Reader(['en'])
 DATABASE = os.path.join(os.path.dirname(__file__), 'products.db')
 
 def get_db():
@@ -152,3 +158,109 @@ if __name__ == '__main__':
     init_db()
     
     app.run(debug=True, port=5000)
+
+def extract_expiry(text):
+    patterns = [
+        r"(EXP|Expiry|Use Before)[^\d]*(\d{2}/\d{2}/\d{4})",
+        r"(EXP|Expiry|Use Before)[^\d]*(\d{2}/\d{4})",
+        r"\d{2}/\d{2}/\d{4}",
+        r"\d{2}/\d{4}"
+    ]
+    for p in patterns:
+        m = re.search(p, text, re.IGNORECASE)
+        if m:
+            return m.group(2) if len(m.groups()) > 1 else m.group(0)
+    return None
+
+@app.route('/scan', methods=['POST'])
+def scan_expiry():
+    data = request.json
+
+    try:
+        # Decode image
+        image_data = base64.b64decode(data['image'])
+        np_arr = np.frombuffer(image_data, np.uint8)
+        img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+
+# Convert to grayscale
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+# Increase contrast
+        gray = cv2.convertScaleAbs(gray, alpha=2, beta=20)
+
+# Blur to reduce noise
+        gray = cv2.GaussianBlur(gray, (5, 5), 0)
+
+# Threshold (makes text clearer)
+        _, thresh = cv2.threshold(gray, 150, 255, cv2.THRESH_BINARY)
+
+# Use this for OCR
+        results = reader.readtext(thresh)
+
+        # OCR
+        results = reader.readtext(img)
+        text = " ".join([r[1] for r in results])
+        print("OCR TEXT:", text)
+        print("OCR TEXT:", text)
+
+        expiry = extract_expiry(text)
+
+        if not expiry:
+            return jsonify({"found": False})
+
+        # Convert expiry → standard format
+        try:
+            if len(expiry) == 7:  # MM/YYYY
+                expiry_date = datetime.strptime(expiry, "%m/%Y").strftime("%Y-%m-%d")
+            elif len(expiry) == 10:  # DD/MM/YYYY
+                expiry_date = datetime.strptime(expiry, "%d/%m/%Y").strftime("%Y-%m-%d")
+            else:
+                expiry_date = expiry
+        except:
+            expiry_date = expiry
+
+        # Dummy values (you can improve later)
+        category_id = random.randint(0, 5)
+        temp = round(random.uniform(2, 25), 1)
+        humidity = round(random.uniform(30, 70), 1)
+
+        days_to_expiry = max(0, (datetime.strptime(expiry_date, "%Y-%m-%d") - datetime.now()).days)
+
+        # Use YOUR NNDL model 🔥
+        risk = nndl_inference.predict_risk(
+            category_id=category_id,
+            temp=temp,
+            humidity=humidity,
+            days_to_expiry=days_to_expiry
+        )
+
+        cat_name = ["Dairy", "Meat", "Produce", "Bakery", "Frozen", "Canned Goods"][category_id]
+
+        # SAVE TO DATABASE ✅
+        db = get_db()
+        cursor = db.cursor()
+        cursor.execute('''
+            INSERT INTO products (name, category_id, category_name, temp, humidity, expiry_date, spoilage_risk)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            "Scanned Product",
+            category_id,
+            cat_name,
+            temp,
+            humidity,
+            expiry_date,
+            round(risk, 2)
+        ))
+        db.commit()
+
+        return jsonify({
+            "found": True,
+            "product": "Scanned Product",
+            "expiry": expiry_date,
+            "category": cat_name,
+            "confidence": 80
+        })
+
+    except Exception as e:
+        print("ERROR:", e)
+        return jsonify({"found": False, "error": str(e)})
